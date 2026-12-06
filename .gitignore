@@ -1,0 +1,4 @@
+__pycache__/
+*.pyc
+.venv/
+/sma/2026_1/results/
