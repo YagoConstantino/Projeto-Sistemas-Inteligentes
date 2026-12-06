@@ -17,6 +17,11 @@ import statistics
 N_EXPLORERS = 5    # número de exploradores
 SAFETY = 1e-6      # margem conservadora nas contas de tempo
 
+# Caminhos padrão dos arquivos .txt de clusters ordenados e do CSV de atribuição por agente
+_ROOT_DIR = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
+CLUSTERS_DIR = os.path.join(_ROOT_DIR, "Sequenciamento", "clusters_ordenados")
+SEQ_CSV = os.path.join(_ROOT_DIR, "Sequenciamento", "resultados_sequencias.csv")
+
 
 ## Classe que define o Agente Rescuer com um plano fixo
 class Rescuer(AbstAgent):
@@ -43,8 +48,8 @@ class Rescuer(AbstAgent):
 
         # Conexão com o pipeline da main (classificação, regressão, clusterização e sequenciamento)
         self.pipeline = None
-        self.seq_dir = None         # pasta onde ficam os .txt gerados pelo sequenciamento
-        self.seq_csv = None         # CSV opcional com colunas: agente, ordem, arquivo
+        self.seq_dir = CLUSTERS_DIR # pasta onde ficam os .txt gerados pelo sequenciamento
+        self.seq_csv = SEQ_CSV      # CSV opcional com colunas: agente, ordem, arquivo
 
         # Auxiliares do A* e estatística
         self.dmin = 1.0
@@ -61,11 +66,13 @@ class Rescuer(AbstAgent):
         """ each rescuer has the reference to the others"""
         self.rescuers = rescuers_lst
 
-    def set_pipeline(self, pipeline_fn, seq_dir, seq_csv=None):
-        """Registra no mestre (SOC_1) o pipeline da main e onde ler os .txt ordenados."""
+    def set_pipeline(self, pipeline_fn, seq_dir=None, seq_csv=None):
+        """Registra no mestre (SOC_1) o pipeline da main e, opcionalmente, sobrescreve os caminhos."""
         self.pipeline = pipeline_fn
-        self.seq_dir = seq_dir
-        self.seq_csv = seq_csv
+        if seq_dir is not None:
+            self.seq_dir = seq_dir
+        if seq_csv is not None:
+            self.seq_csv = seq_csv
 
     def _read_txt_ids(self, filepath):
         """Lê um arquivo .txt com um ID de vítima por linha."""
