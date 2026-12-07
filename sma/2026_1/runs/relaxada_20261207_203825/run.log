@@ -1,0 +1,12 @@
+20:38:26 pygame 2.6.1 (SDL 2.28.4, Python 3.12.3)
+20:38:26 Hello from the pygame community. https://www.pygame.org/contribute.html
+20:38:26 ------------------
+20:38:26 --- INICIO SMA ---
+20:38:26 ------------------
+20:38:26 ENV: max_obst = 1.97 min_obst=100
+20:38:27 [EXP_2] Reconhecimento concluido (-30, 34) energia: 3939.88
+20:38:27 [EXP_1] Reconhecimento concluido (44, -40) energia: 3924.78
+20:38:27 [COORD] Distribuicao territorial: {'EXP_1': 1072, 'EXP_2': 1083, 'EXP_3': 1115, 'EXP_4': 1115, 'EXP_5': 1115}
+20:38:27 [COORD] Reconhecimento concluido: (-30, 44, -40, 34)
+20:38:27 [COORD] Dimensoes: (75, 75)
+20:38:27 [COORD] Limites confirmados: True
