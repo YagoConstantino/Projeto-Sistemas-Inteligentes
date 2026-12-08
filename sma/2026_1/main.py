@@ -75,6 +75,13 @@ def exportar_mapa_csv(mapa, victims, caminho_csv):
     return df
 
 
+def _escalar(modelo, caminho_scaler, X):
+    """Aplica o scaler externo só se o modelo não for um Pipeline com scaler próprio (evita escalar 2x)."""
+    if not caminho_scaler or hasattr(modelo, "named_steps"):
+        return X
+    return pd.DataFrame(joblib.load(caminho_scaler).transform(X), columns=X.columns, index=X.index)
+
+
 def executar_classificacao_e_regressao(df):
     """Executa Classificação (tri) e Regressão (sobr) nas vítimas encontradas."""
     mask_vit = df["id"] != VS.NO_VICTIM
@@ -84,12 +91,14 @@ def executar_classificacao_e_regressao(df):
         X = df.loc[mask_vit, VITAIS]
 
         # Classificação -> tri (0=VD, 1=AM, 2=VM, 3=PR)
-        X_tri = joblib.load(SCALER_TRI).transform(X) if SCALER_TRI else X
-        df.loc[mask_vit, "tri"] = joblib.load(MODELO_TRI).predict(X_tri)
+        modelo_tri = joblib.load(MODELO_TRI)
+        X_tri = _escalar(modelo_tri, SCALER_TRI, X)
+        df.loc[mask_vit, "tri"] = modelo_tri.predict(X_tri)
 
         # Regressão -> sobr em [0, 1]
-        X_sobr = joblib.load(SCALER_SOBR).transform(X) if SCALER_SOBR else X
-        sobr = joblib.load(MODELO_SOBR).predict(X_sobr)
+        modelo_sobr = joblib.load(MODELO_SOBR)
+        X_sobr = _escalar(modelo_sobr, SCALER_SOBR, X)
+        sobr = modelo_sobr.predict(X_sobr)
         df.loc[mask_vit, "sobr"] = np.clip(sobr, 0.0, 1.0).round(3)
 
     df["tri"] = df["tri"].astype(int)
