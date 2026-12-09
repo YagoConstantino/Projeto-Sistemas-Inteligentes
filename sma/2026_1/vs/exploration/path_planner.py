@@ -235,22 +235,62 @@ class PathPlanner:
         if candidates is None:
             candidates = self.map.frontiers()
 
-        best = None
+        targets = {
+            coord for coord in candidates
+            if self.map.is_free(coord)
+            and not self.map.is_visited(coord)
+        }
 
-        for destination in candidates:
+        if not targets or not self.map.is_free(origin):
+            return None
 
-            if self.map.is_visited(destination):
+        sequence = count()
+
+        queue = [(0.0, next(sequence), origin)]
+
+        costs = {origin: 0.0}
+        parents = {}
+        expanded = 0
+
+        while queue:
+
+            current_cost, _, current = heapq.heappop(queue)
+
+            if current_cost > costs.get(current, math.inf):
                 continue
 
-            result = self.find_path(
-                origin,
-                destination,
-            )
+            expanded += 1
 
-            if result is None:
-                continue
+            if current in targets:
 
-            if best is None or result.cost < best.cost:
-                best = result
+                return PathResult(
+                    path=self.reconstruct_path(
+                        parents, current
+                    ),
+                    cost=current_cost,
+                    expanded=expanded,
+                )
 
-        return best
+            for neighbor in self.map.free_neighbors(current):
+
+                new_cost = (
+                    current_cost
+                    + self.movement_cost(current, neighbor)
+                )
+
+                if new_cost >= costs.get(neighbor, math.inf):
+                    continue
+
+                costs[neighbor] = new_cost
+                parents[neighbor] = current
+
+                heapq.heappush(
+                    queue,
+                    (
+                        new_cost,
+                        next(sequence),
+                        neighbor,
+                    ),
+                )
+
+        return None

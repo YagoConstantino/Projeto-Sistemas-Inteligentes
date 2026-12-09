@@ -55,3 +55,30 @@ Os modulos desenvolvidos estao em vs/exploration/.
 
 O script run_exploration.py executa exclusivamente
 a etapa de exploracao, sem agentes socorristas.
+
+## Versão final da exploração — V6
+
+A estratégia utiliza reconhecimento territorial por dois
+batedores, dispersão inicial, mapa compartilhado, divisão
+angular proporcional à energia útil, exploração DFS online,
+realocação por Dijkstra e retorno seguro por A*.
+
+Parâmetros adotados:
+
+- Dispersão inicial: 10 movimentos.
+- Peso de afastamento: 4,0.
+- Cinco agentes exploradores.
+
+### Resultados validados
+
+Cenário de referência: 75x75, com 410 vítimas.
+
+| Indicador | Restrito | Relaxado |
+|---|---:|---:|
+| Energia inicial por agente | 400 | 4000 |
+| Vítimas encontradas | 129 | 410 |
+| Exploradores retornados | 5/5 | 5/5 |
+| Sobreposição de vítimas | 0% | 0% |
+
+A validação contempla exclusivamente a exploração.
+A integração com os socorristas constitui uma etapa separada.
