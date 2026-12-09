@@ -1,4 +1,5 @@
 import math
+import os
 
 from enum import Enum
 from collections import deque
@@ -26,6 +27,13 @@ class Explorer(AbstAgent):
 
     MAX_DIFFICULTY = 3.0
     ENERGY_MARGIN = 0.10
+    INITIAL_DISPERSION_STEPS = int(
+        os.getenv("EXP_DISPERSION_STEPS", "10")
+    )
+
+    RETURN_WEIGHT = float(
+        os.getenv("EXP_RETURN_WEIGHT", "4.0")
+    )
 
     SCOUT_BOUNDS = {
         "EXP_1": ("x_max", "y_min"),
@@ -55,6 +63,14 @@ class Explorer(AbstAgent):
 
         self.movements = 0
         self.revisits = 0
+
+        self.movements_by_state = {
+            state.value: 0 for state in ExplorerState
+        }
+
+        self.revisits_by_state = {
+            state.value: 0 for state in ExplorerState
+        }
         self.relocations = 0
         self.backtracking_steps = 0
         self.recognition_steps = 0
@@ -75,7 +91,7 @@ class Explorer(AbstAgent):
         self.internal_state = (
             ExplorerState.RECONNAISSANCE
             if self.NAME in self.SCOUT_BOUNDS
-            else ExplorerState.WAITING
+            else ExplorerState.EXPLORING
         )
 
         self.coordinator.register_explorer(self)
@@ -237,8 +253,13 @@ class Explorer(AbstAgent):
         self.previous_direction = (dx, dy)
         self.movements += 1
 
+        state = self.internal_state.value
+
+        self.movements_by_state[state] += 1
+
         if visited_before:
             self.revisits += 1
+            self.revisits_by_state[state] += 1
 
         self.coordinator.register_visit(
             self.NAME,
@@ -303,7 +324,7 @@ class Explorer(AbstAgent):
         self.route.clear()
         self.target = None
 
-        self.transition(ExplorerState.WAITING)
+        self.transition(ExplorerState.EXPLORING)
 
         print(
             f"[{self.NAME}] Reconhecimento concluido",
@@ -422,10 +443,79 @@ class Explorer(AbstAgent):
 
         owner = self.coordinator.sectors.owner(coord)
 
+        # Antes da divisao territorial, os agentes
+        # recebem orientacoes iniciais diferentes.
+        preferred = {
+            "EXP_1": (1, -1),
+            "EXP_2": (-1, 1),
+            "EXP_3": (-1, -1),
+            "EXP_4": (1, 1),
+            "EXP_5": (1, 0),
+        }.get(self.NAME, (0, 0))
+
+        projection = (
+            direction[0] * preferred[0]
+            + direction[1] * preferred[1]
+        )
+
+        if (
+            self.coordinator.phase == MissionPhase.RECONNAISSANCE
+            and self.movements < self.INITIAL_DISPERSION_STEPS
+        ):
+            return (
+                -projection,
+                self.restricted_neighbors(coord),
+                self.estimated_local_cost(coord),
+                DIRECTIONS.index(direction),
+            )
+
+        sector_penalty = (
+            0.0 if owner in (None, self.NAME)
+            else 0.75
+        )
+
+        movement_cost = self.estimated_local_cost(coord)
+
+        restricted = self.restricted_neighbors(coord)
+
+        # Penaliza celulas de outros setores sem impedir
+        # seu aproveitamento quando forem vantajosas.
+        def base_distance(position):
+            x, y = map(abs, position)
+
+            diagonal = min(x, y)
+            straight = max(x, y) - diagonal
+
+            return (
+                diagonal * self.COST_DIAG
+                + straight * self.COST_LINE
+            )
+
+        consumed_fraction = max(
+            0.0,
+            min(1.0, 1.0 - self.get_rtime() / self.TLIM)
+        )
+
+        return_weight = (
+            self.RETURN_WEIGHT
+            * consumed_fraction ** 2
+        )
+
+        return_delta = (
+            base_distance(coord)
+            - base_distance(self.position)
+        )
+
+        score = (
+            movement_cost
+            + 0.35 * restricted
+            + sector_penalty
+            + return_weight * return_delta
+        )
+
         return (
-            0 if owner == self.NAME else 1,
-            self.restricted_neighbors(coord),
-            self.estimated_local_cost(coord),
+            score,
+            restricted,
             0 if direction == self.previous_direction else 1,
             DIRECTIONS.index(direction),
         )
@@ -496,18 +586,36 @@ class Explorer(AbstAgent):
 
         all_frontiers = self.map.frontiers()
 
-        for candidates in (own, all_frontiers):
+        nearest = self.planner.nearest_frontier(
+            self.position,
+            all_frontiers,
+        )
 
-            if not candidates:
-                continue
+        own_nearest = None
 
-            backtrack = self.backtracking_candidate(
-                candidates
+        if own:
+
+            own_nearest = self.planner.nearest_frontier(
+                self.position,
+                own,
             )
 
-            astar = self.planner.nearest_frontier(
-                self.position,
-                candidates,
+        selected = nearest
+
+        # Aceita uma fronteira do proprio setor somente
+        # quando seu custo adicional for pequeno.
+        if own_nearest is not None:
+
+            if nearest is None or (
+                own_nearest.cost
+                <= nearest.cost * 1.25 + 2.0
+            ):
+                selected = own_nearest
+
+        if selected is not None:
+
+            backtrack = self.backtracking_candidate(
+                [selected.path[-1]]
             )
 
             if backtrack is not None:
@@ -515,8 +623,7 @@ class Explorer(AbstAgent):
                 path, cost = backtrack
 
                 if math.isfinite(cost) and (
-                    astar is None
-                    or cost <= astar.cost + 1e-9
+                    cost <= selected.cost + 1e-9
                 ):
 
                     self.route = deque(path[1:])
@@ -528,28 +635,24 @@ class Explorer(AbstAgent):
 
                     return True
 
-            if astar is not None:
+            self.route = deque(selected.path[1:])
+            self.target = selected.path[-1]
 
-                self.route = deque(astar.path[1:])
-                self.target = astar.path[-1]
-                self.relocations += 1
+            self.relocations += 1
 
-                self.transition(
-                    ExplorerState.RELOCATING
-                )
+            self.transition(
+                ExplorerState.RELOCATING
+            )
 
-                return True
+            return True
 
+        # Preserva a possibilidade de coletar vitimas
+        # anteriormente detectadas, mas nao lidas.
         best = None
 
-        for coord, cell in self.map.cells.items():
+        for coord in self.map.pending_victims():
 
-            if (
-                cell.victim_id is None
-                or cell.victim_id < 0
-                or cell.signals is not None
-                or coord == self.position
-            ):
+            if coord == self.position:
                 continue
 
             result = self.planner.find_path(
@@ -559,7 +662,19 @@ class Explorer(AbstAgent):
             if result is None:
                 continue
 
-            if result.cost + self.COST_READ > self.get_rtime():
+            return_path = self.planner.return_to_base(coord)
+
+            if return_path is None:
+                continue
+
+            required = (
+                result.cost
+                + self.COST_READ
+                + return_path.cost
+                * (1 + self.ENERGY_MARGIN)
+            )
+
+            if required > self.get_rtime():
                 continue
 
             if best is None or result.cost < best.cost:
@@ -569,9 +684,12 @@ class Explorer(AbstAgent):
 
             self.route = deque(best.path[1:])
             self.target = best.path[-1]
+
             self.relocations += 1
 
-            self.transition(ExplorerState.RELOCATING)
+            self.transition(
+                ExplorerState.RELOCATING
+            )
 
             return True
 
@@ -757,6 +875,12 @@ class Explorer(AbstAgent):
         return {
             "movements": self.movements,
             "revisits": self.revisits,
+            "movements_by_state": dict(
+                self.movements_by_state
+            ),
+            "revisits_by_state": dict(
+                self.revisits_by_state
+            ),
             "relocations": self.relocations,
             "backtracking_steps": self.backtracking_steps,
             "recognition_steps": self.recognition_steps,
@@ -886,6 +1010,29 @@ class Explorer(AbstAgent):
             ExplorerState.BACKTRACKING,
             ExplorerState.RELOCATING,
         ):
+
+            target_cell = self.map.get(self.target)
+
+            pending = (
+                target_cell is not None
+                and target_cell.victim_id is not None
+                and target_cell.victim_id >= 0
+                and target_cell.signals is None
+            )
+
+            if not pending and self.map.unvisited_neighbors(
+                self.position
+            ):
+
+                self.route.clear()
+                self.target = None
+
+                self.transition(
+                    ExplorerState.EXPLORING
+                )
+
+                return self.explore()
+
             return self.follow_route()
 
         return self.explore()
